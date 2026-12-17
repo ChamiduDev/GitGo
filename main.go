@@ -16,11 +16,11 @@ var assets embed.FS
 func main() {
 	app, err := NewApp()
 	if err != nil {
-		log.Fatalf("failed to initialize QuickPR Manager: %v", err)
+		log.Fatalf("failed to initialize GitGo: %v", err)
 	}
 
 	err = wails.Run(&options.App{
-		Title:     "QuickPR Manager",
+		Title:     "GitGo",
 		Width:     1380,
 		Height:    880,
 		MinWidth:  1024,

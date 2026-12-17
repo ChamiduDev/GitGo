@@ -32,13 +32,51 @@ export namespace main {
 	        this.base = source["base"];
 	    }
 	}
+	export class CommitCheckItem {
+	    name: string;
+	    status: string;
+	    conclusion: string;
+	    html_url: string;
+	    source: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CommitCheckItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.status = source["status"];
+	        this.conclusion = source["conclusion"];
+	        this.html_url = source["html_url"];
+	        this.source = source["source"];
+	    }
+	}
+	export class LocalProject {
+	    name: string;
+	    path: string;
+	    linkedRepo?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LocalProject(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.linkedRepo = source["linkedRepo"];
+	    }
+	}
 	export class ConfigView {
 	    githubToken: string;
 	    hasToken: boolean;
 	    repositories: string[];
+	    localProjects: LocalProject[];
 	    globalPresets: BranchPreset[];
 	    projectPresets: Record<string, Array<BranchPreset>>;
 	    selectedRepo: string;
+	    selectedLocalPath: string;
 	    configPath: string;
 	
 	    static createFrom(source: any = {}) {
@@ -50,10 +88,114 @@ export namespace main {
 	        this.githubToken = source["githubToken"];
 	        this.hasToken = source["hasToken"];
 	        this.repositories = source["repositories"];
+	        this.localProjects = this.convertValues(source["localProjects"], LocalProject);
 	        this.globalPresets = this.convertValues(source["globalPresets"], BranchPreset);
 	        this.projectPresets = this.convertValues(source["projectPresets"], Array<BranchPreset>, true);
 	        this.selectedRepo = source["selectedRepo"];
+	        this.selectedLocalPath = source["selectedLocalPath"];
 	        this.configPath = source["configPath"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class LocalFileChange {
+	    path: string;
+	    code: string;
+	    staged: boolean;
+	    untracked: boolean;
+	    conflict: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new LocalFileChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.code = source["code"];
+	        this.staged = source["staged"];
+	        this.untracked = source["untracked"];
+	        this.conflict = source["conflict"];
+	    }
+	}
+	export class LocalRepoStatus {
+	    path: string;
+	    branch: string;
+	    hasUpstream: boolean;
+	    ahead: number;
+	    behind: number;
+	    conflicted: LocalFileChange[];
+	    staged: LocalFileChange[];
+	    unstaged: LocalFileChange[];
+	    untracked: LocalFileChange[];
+	
+	    static createFrom(source: any = {}) {
+	        return new LocalRepoStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.branch = source["branch"];
+	        this.hasUpstream = source["hasUpstream"];
+	        this.ahead = source["ahead"];
+	        this.behind = source["behind"];
+	        this.conflicted = this.convertValues(source["conflicted"], LocalFileChange);
+	        this.staged = this.convertValues(source["staged"], LocalFileChange);
+	        this.unstaged = this.convertValues(source["unstaged"], LocalFileChange);
+	        this.untracked = this.convertValues(source["untracked"], LocalFileChange);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class GitCommandResult {
+	    success: boolean;
+	    output: string;
+	    hasConflicts: boolean;
+	    status?: LocalRepoStatus;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitCommandResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.success = source["success"];
+	        this.output = source["output"];
+	        this.hasConflicts = source["hasConflicts"];
+	        this.status = this.convertValues(source["status"], LocalRepoStatus);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -92,6 +234,9 @@ export namespace main {
 	        this.html_url = source["html_url"];
 	    }
 	}
+	
+	
+	
 	export class MergeResult {
 	    sha: string;
 	    merged: boolean;
@@ -332,6 +477,34 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class WorkflowRunItem {
+	    id: number;
+	    name: string;
+	    head_branch: string;
+	    head_sha: string;
+	    status: string;
+	    conclusion: string;
+	    created_at: string;
+	    updated_at: string;
+	    html_url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkflowRunItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.head_branch = source["head_branch"];
+	        this.head_sha = source["head_sha"];
+	        this.status = source["status"];
+	        this.conclusion = source["conclusion"];
+	        this.created_at = source["created_at"];
+	        this.updated_at = source["updated_at"];
+	        this.html_url = source["html_url"];
+	    }
 	}
 
 }

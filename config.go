@@ -21,24 +21,35 @@ type BranchPreset struct {
 	Base  string `json:"base"`
 }
 
-// Config holds persisted user settings, repositories, and branch presets.
+// LocalProject represents a local Git repository folder optionally linked to a GitHub repo.
+type LocalProject struct {
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	LinkedRepo string `json:"linkedRepo,omitempty"`
+}
+
+// Config holds persisted user settings, repositories, local projects, and branch presets.
 type Config struct {
-	GitHubToken    string                    `json:"githubToken"`
-	Repositories   []string                  `json:"repositories"`
-	GlobalPresets  []BranchPreset            `json:"globalPresets"`
-	ProjectPresets map[string][]BranchPreset `json:"projectPresets"`
-	SelectedRepo   string                    `json:"selectedRepo"`
+	GitHubToken       string                    `json:"githubToken"`
+	Repositories      []string                  `json:"repositories"`
+	LocalProjects     []LocalProject            `json:"localProjects"`
+	GlobalPresets     []BranchPreset            `json:"globalPresets"`
+	ProjectPresets    map[string][]BranchPreset `json:"projectPresets"`
+	SelectedRepo      string                    `json:"selectedRepo"`
+	SelectedLocalPath string                    `json:"selectedLocalPath"`
 }
 
 // ConfigView is returned to the frontend so the raw token can be inspected or masked cleanly.
 type ConfigView struct {
-	GitHubToken    string                    `json:"githubToken"`
-	HasToken       bool                      `json:"hasToken"`
-	Repositories   []string                  `json:"repositories"`
-	GlobalPresets  []BranchPreset            `json:"globalPresets"`
-	ProjectPresets map[string][]BranchPreset `json:"projectPresets"`
-	SelectedRepo   string                    `json:"selectedRepo"`
-	ConfigPath     string                    `json:"configPath"`
+	GitHubToken       string                    `json:"githubToken"`
+	HasToken          bool                      `json:"hasToken"`
+	Repositories      []string                  `json:"repositories"`
+	LocalProjects     []LocalProject            `json:"localProjects"`
+	GlobalPresets     []BranchPreset            `json:"globalPresets"`
+	ProjectPresets    map[string][]BranchPreset `json:"projectPresets"`
+	SelectedRepo      string                    `json:"selectedRepo"`
+	SelectedLocalPath string                    `json:"selectedLocalPath"`
+	ConfigPath        string                    `json:"configPath"`
 }
 
 // ConfigStore manages thread-safe reading and writing of config.json.
@@ -49,12 +60,14 @@ type ConfigStore struct {
 }
 
 // NewConfigStore initializes the configuration store, preferring ./config.json if it exists
-// next to the executable, otherwise using %APPDATA%/QuickPR/config.json.
+// next to the executable, otherwise using %APPDATA%/GitGo/config.json (migrating from QuickPR if present).
 func NewConfigStore() (*ConfigStore, error) {
 	path, err := resolveConfigPath()
 	if err != nil {
 		return nil, err
 	}
+
+	_ = migrateLegacyConfig(path)
 
 	store := &ConfigStore{
 		path: path,
@@ -64,6 +77,28 @@ func NewConfigStore() (*ConfigStore, error) {
 		return nil, err
 	}
 	return store, nil
+}
+
+func migrateLegacyConfig(newPath string) error {
+	if _, err := os.Stat(newPath); err == nil {
+		return nil
+	}
+	userCfgDir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	legacyPath := filepath.Join(userCfgDir, "QuickPR", "config.json")
+	if legacyPath == newPath {
+		return nil
+	}
+	data, err := os.ReadFile(legacyPath)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(newPath, data, 0o600)
 }
 
 func resolveConfigPath() (string, error) {
@@ -85,12 +120,13 @@ func resolveConfigPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve user config directory: %w", err)
 	}
-	return filepath.Join(userCfgDir, "QuickPR", "config.json"), nil
+	return filepath.Join(userCfgDir, "GitGo", "config.json"), nil
 }
 
 func defaultConfig() Config {
 	return Config{
 		Repositories:   []string{},
+		LocalProjects:  []LocalProject{},
 		GlobalPresets:  []BranchPreset{},
 		ProjectPresets: make(map[string][]BranchPreset),
 	}
@@ -122,6 +158,9 @@ func (s *ConfigStore) load() error {
 func normalizeConfig(cfg *Config) {
 	if cfg.Repositories == nil {
 		cfg.Repositories = []string{}
+	}
+	if cfg.LocalProjects == nil {
+		cfg.LocalProjects = []LocalProject{}
 	}
 	if cfg.GlobalPresets == nil {
 		cfg.GlobalPresets = []BranchPreset{}
@@ -155,23 +194,7 @@ func (s *ConfigStore) saveLocked() error {
 func (s *ConfigStore) GetView() ConfigView {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	repos := slices.Clone(s.cfg.Repositories)
-	globals := slices.Clone(s.cfg.GlobalPresets)
-	projects := make(map[string][]BranchPreset, len(s.cfg.ProjectPresets))
-	for k, v := range s.cfg.ProjectPresets {
-		projects[k] = slices.Clone(v)
-	}
-
-	return ConfigView{
-		GitHubToken:    s.cfg.GitHubToken,
-		HasToken:       strings.TrimSpace(s.cfg.GitHubToken) != "",
-		Repositories:   repos,
-		GlobalPresets:  globals,
-		ProjectPresets: projects,
-		SelectedRepo:   s.cfg.SelectedRepo,
-		ConfigPath:     s.path,
-	}
+	return s.unlockedView()
 }
 
 // Token returns the configured GitHub Personal Access Token.
@@ -325,21 +348,116 @@ func (s *ConfigStore) DeletePreset(scope, repo, id string) (ConfigView, error) {
 	return s.unlockedView(), nil
 }
 
+// SetSelectedLocalPath remembers the active local project path in config.json.
+func (s *ConfigStore) SetSelectedLocalPath(path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.SelectedLocalPath = filepath.Clean(strings.TrimSpace(path))
+	if strings.TrimSpace(path) == "" {
+		s.cfg.SelectedLocalPath = ""
+	}
+	return s.saveLocked()
+}
+
+// AddLocalProject adds or updates a local Git project in config.json.
+func (s *ConfigStore) AddLocalProject(name, path, linkedRepo string) (ConfigView, error) {
+	cleanedPath := filepath.Clean(strings.TrimSpace(path))
+	if cleanedPath == "" || cleanedPath == "." {
+		return ConfigView{}, errors.New("project folder path is required")
+	}
+	info, err := os.Stat(cleanedPath)
+	if err != nil || !info.IsDir() {
+		return ConfigView{}, fmt.Errorf("folder does not exist: %s", cleanedPath)
+	}
+
+	cleanedName := strings.TrimSpace(name)
+	if cleanedName == "" {
+		cleanedName = filepath.Base(cleanedPath)
+	}
+
+	cleanedLinked := strings.TrimSpace(linkedRepo)
+	if cleanedLinked != "" {
+		if _, _, err := parseRepoSlug(cleanedLinked); err != nil {
+			return ConfigView{}, err
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i, existing := range s.cfg.LocalProjects {
+		if strings.EqualFold(filepath.Clean(existing.Path), cleanedPath) {
+			s.cfg.LocalProjects[i].Name = cleanedName
+			s.cfg.LocalProjects[i].LinkedRepo = cleanedLinked
+			if err := s.saveLocked(); err != nil {
+				return ConfigView{}, err
+			}
+			return s.unlockedView(), nil
+		}
+	}
+
+	s.cfg.LocalProjects = append(s.cfg.LocalProjects, LocalProject{
+		Name:       cleanedName,
+		Path:       cleanedPath,
+		LinkedRepo: cleanedLinked,
+	})
+	if s.cfg.SelectedLocalPath == "" {
+		s.cfg.SelectedLocalPath = cleanedPath
+	}
+
+	if err := s.saveLocked(); err != nil {
+		return ConfigView{}, err
+	}
+	return s.unlockedView(), nil
+}
+
+// RemoveLocalProject removes a local Git project by path.
+func (s *ConfigStore) RemoveLocalProject(path string) (ConfigView, error) {
+	cleanedPath := filepath.Clean(strings.TrimSpace(path))
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	filtered := make([]LocalProject, 0, len(s.cfg.LocalProjects))
+	for _, p := range s.cfg.LocalProjects {
+		if !strings.EqualFold(filepath.Clean(p.Path), cleanedPath) {
+			filtered = append(filtered, p)
+		}
+	}
+	s.cfg.LocalProjects = filtered
+
+	if strings.EqualFold(filepath.Clean(s.cfg.SelectedLocalPath), cleanedPath) {
+		if len(filtered) > 0 {
+			s.cfg.SelectedLocalPath = filtered[0].Path
+		} else {
+			s.cfg.SelectedLocalPath = ""
+		}
+	}
+
+	if err := s.saveLocked(); err != nil {
+		return ConfigView{}, err
+	}
+	return s.unlockedView(), nil
+}
+
 func (s *ConfigStore) unlockedView() ConfigView {
 	repos := slices.Clone(s.cfg.Repositories)
+	locals := slices.Clone(s.cfg.LocalProjects)
 	globals := slices.Clone(s.cfg.GlobalPresets)
 	projects := make(map[string][]BranchPreset, len(s.cfg.ProjectPresets))
 	for k, v := range s.cfg.ProjectPresets {
 		projects[k] = slices.Clone(v)
 	}
 	return ConfigView{
-		GitHubToken:    s.cfg.GitHubToken,
-		HasToken:       strings.TrimSpace(s.cfg.GitHubToken) != "",
-		Repositories:   repos,
-		GlobalPresets:  globals,
-		ProjectPresets: projects,
-		SelectedRepo:   s.cfg.SelectedRepo,
-		ConfigPath:     s.path,
+		GitHubToken:       s.cfg.GitHubToken,
+		HasToken:          strings.TrimSpace(s.cfg.GitHubToken) != "",
+		Repositories:      repos,
+		LocalProjects:     locals,
+		GlobalPresets:     globals,
+		ProjectPresets:    projects,
+		SelectedRepo:      s.cfg.SelectedRepo,
+		SelectedLocalPath: s.cfg.SelectedLocalPath,
+		ConfigPath:        s.path,
 	}
 }
 
