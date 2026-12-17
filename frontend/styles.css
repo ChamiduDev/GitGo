@@ -60,6 +60,13 @@ body {
   color: #a1a1aa;
 }
 
+.diff-line-conflict {
+  background-color: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  font-weight: 700;
+  border-left: 3px solid #ef4444;
+}
+
 .diff-gutter {
   width: 28px;
   min-width: 28px;

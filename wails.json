@@ -1,13 +1,13 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "QuickPR Manager",
-  "outputfilename": "QuickPRManager",
+  "name": "GitGo",
+  "outputfilename": "GitGo",
   "frontend:install": "",
   "frontend:build": "",
   "frontend:dev:watcher": "",
   "frontend:dev:serverUrl": "",
   "author": {
-    "name": "QuickPR Developer",
-    "email": "dev@quickpr.local"
+    "name": "GitGo Developer",
+    "email": "dev@gitgo.local"
   }
 }

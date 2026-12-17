@@ -122,6 +122,43 @@ type MergeResult struct {
 	Message string `json:"message"`
 }
 
+// CommitCheckItem represents a unified check run or workflow run for a commit SHA.
+type CommitCheckItem struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	HTMLURL    string `json:"html_url"`
+	Source     string `json:"source"`
+}
+
+// WorkflowRunItem represents a GitHub Actions workflow run.
+type WorkflowRunItem struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	HeadBranch string `json:"head_branch"`
+	HeadSHA    string `json:"head_sha"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
+	HTMLURL    string `json:"html_url"`
+}
+
+type checkRunsResponse struct {
+	TotalCount int `json:"total_count"`
+	CheckRuns  []struct {
+		Name       string `json:"name"`
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
+		HTMLURL    string `json:"html_url"`
+	} `json:"check_runs"`
+}
+
+type workflowRunsResponse struct {
+	TotalCount   int               `json:"total_count"`
+	WorkflowRuns []WorkflowRunItem `json:"workflow_runs"`
+}
+
 type githubAPIError struct {
 	Message          string `json:"message"`
 	DocumentationURL string `json:"documentation_url"`
@@ -311,6 +348,76 @@ func (g *GitHubService) MergePR(ctx context.Context, token, owner, repo string, 
 		return nil, err
 	}
 	return &result, nil
+}
+
+// GetCommitChecks fetches check runs and workflow runs for a commit SHA.
+func (g *GitHubService) GetCommitChecks(ctx context.Context, token, owner, repo, sha string) ([]CommitCheckItem, error) {
+	if strings.TrimSpace(sha) == "" {
+		return []CommitCheckItem{}, nil
+	}
+
+	checksEndpoint := fmt.Sprintf("/repos/%s/%s/commits/%s/check-runs?per_page=50",
+		url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(sha))
+	runsEndpoint := fmt.Sprintf("/repos/%s/%s/actions/runs?head_sha=%s&per_page=25",
+		url.PathEscape(owner), url.PathEscape(repo), url.QueryEscape(sha))
+
+	var checksResp checkRunsResponse
+	var runsResp workflowRunsResponse
+
+	// Fetch check-runs (may return empty if repo has no GitHub Apps/Actions)
+	if _, err := g.doJSON(ctx, http.MethodGet, checksEndpoint, token, nil, &checksResp); err != nil {
+		return nil, err
+	}
+	// Fetch workflow runs for the same SHA
+	if _, err := g.doJSON(ctx, http.MethodGet, runsEndpoint, token, nil, &runsResp); err != nil {
+		return nil, err
+	}
+
+	items := make([]CommitCheckItem, 0, len(checksResp.CheckRuns)+len(runsResp.WorkflowRuns))
+	seen := make(map[string]struct{}, len(checksResp.CheckRuns)+len(runsResp.WorkflowRuns))
+
+	for _, cr := range checksResp.CheckRuns {
+		key := cr.Name + "|" + cr.HTMLURL
+		seen[key] = struct{}{}
+		items = append(items, CommitCheckItem{
+			Name:       cr.Name,
+			Status:     cr.Status,
+			Conclusion: cr.Conclusion,
+			HTMLURL:    cr.HTMLURL,
+			Source:     "check-run",
+		})
+	}
+
+	for _, wr := range runsResp.WorkflowRuns {
+		key := wr.Name + "|" + wr.HTMLURL
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		items = append(items, CommitCheckItem{
+			Name:       wr.Name,
+			Status:     wr.Status,
+			Conclusion: wr.Conclusion,
+			HTMLURL:    wr.HTMLURL,
+			Source:     "workflow-run",
+		})
+	}
+
+	return items, nil
+}
+
+// GetRepoWorkflowRuns fetches the 10 most recent GitHub Actions workflow runs for owner/repo.
+func (g *GitHubService) GetRepoWorkflowRuns(ctx context.Context, token, owner, repo string) ([]WorkflowRunItem, error) {
+	endpoint := fmt.Sprintf("/repos/%s/%s/actions/runs?per_page=10",
+		url.PathEscape(owner), url.PathEscape(repo))
+
+	var resp workflowRunsResponse
+	if _, err := g.doJSON(ctx, http.MethodGet, endpoint, token, nil, &resp); err != nil {
+		return nil, err
+	}
+	if resp.WorkflowRuns == nil {
+		return []WorkflowRunItem{}, nil
+	}
+	return resp.WorkflowRuns, nil
 }
 
 func (g *GitHubService) doJSON(ctx context.Context, method, path, token string, body any, out any) (http.Header, error) {

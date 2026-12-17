@@ -97,3 +97,63 @@ func TestGitHubServicePaginationAndMergeGuard(t *testing.T) {
 		t.Fatalf("expected clean merge to succeed, got res=%+v err=%v", res, err)
 	}
 }
+
+func TestGitHubServiceActionsAndChecks(t *testing.T) {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/repos/org/app/commits/deadbeef/check-runs", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"total_count": 1,
+			"check_runs": []map[string]any{
+				{
+					"name":       "go-test",
+					"status":     "completed",
+					"conclusion": "success",
+					"html_url":   "https://github.com/org/app/runs/1",
+				},
+			},
+		})
+	})
+
+	mux.HandleFunc("/repos/org/app/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"total_count": 1,
+			"workflow_runs": []map[string]any{
+				{
+					"id":          101,
+					"name":        "CI Build",
+					"head_branch": "feature/gitgo",
+					"head_sha":    "deadbeef",
+					"status":      "in_progress",
+					"conclusion":  "",
+					"html_url":    "https://github.com/org/app/actions/runs/101",
+				},
+			},
+		})
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	svc := &GitHubService{
+		client:  srv.Client(),
+		baseURL: srv.URL,
+	}
+	ctx := context.Background()
+
+	checks, err := svc.GetCommitChecks(ctx, "tok", "org", "app", "deadbeef")
+	if err != nil {
+		t.Fatalf("GetCommitChecks failed: %v", err)
+	}
+	if len(checks) != 2 {
+		t.Fatalf("expected 2 combined checks, got %d: %+v", len(checks), checks)
+	}
+
+	runs, err := svc.GetRepoWorkflowRuns(ctx, "tok", "org", "app")
+	if err != nil {
+		t.Fatalf("GetRepoWorkflowRuns failed: %v", err)
+	}
+	if len(runs) != 1 || runs[0].Name != "CI Build" || runs[0].Status != "in_progress" {
+		t.Fatalf("unexpected workflow runs: %+v", runs)
+	}
+}

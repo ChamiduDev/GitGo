@@ -3,33 +3,35 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QuickPR Manager</title>
+  <title>GitGo</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col">
 
-  <!-- Top Bar -->
+  <!-- Persistent Top Header -->
   <header class="border-b border-zinc-800 bg-zinc-900/90 backdrop-blur sticky top-0 z-30">
-    <div class="max-w-[1440px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-8 h-8 rounded-lg bg-indigo-600/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400 font-bold text-sm">
-          PR
+    <div class="max-w-[1520px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-emerald-500 flex items-center justify-center text-white font-extrabold text-xs shadow-lg shadow-indigo-500/20">
+            GG
+          </div>
+          <div>
+            <h1 class="text-base font-bold tracking-tight text-zinc-100 leading-none">GitGo</h1>
+            <p class="text-[11px] text-zinc-400 mt-0.5">Local Git &amp; GitHub PR Studio</p>
+          </div>
         </div>
-        <div>
-          <h1 class="text-base font-semibold tracking-tight text-zinc-100 leading-none">QuickPR Manager</h1>
-          <p class="text-xs text-zinc-400 mt-0.5">Multi-repo GitHub PR workflow &amp; merge guard</p>
-        </div>
-      </div>
 
-      <div class="flex items-center gap-2 flex-1 max-w-xl">
-        <select id="repo-select" class="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-indigo-500">
-          <option value="">Select a repository...</option>
-        </select>
-        <button id="btn-refresh-branches" title="Refresh Branches & Open PRs" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 flex items-center gap-1.5 transition">
-          <span id="refresh-icon">↻</span>
-          <span>Refresh Branches</span>
-        </button>
+        <!-- 2-Tab Switcher -->
+        <nav class="flex items-center bg-zinc-950 border border-zinc-800 rounded-lg p-1 gap-1 ml-2" aria-label="Workspace Tabs">
+          <button id="tab-btn-local" data-tab="local" class="tab-btn px-3 py-1.5 rounded-md text-xs font-semibold transition">
+            Local Git
+          </button>
+          <button id="tab-btn-github" data-tab="github" class="tab-btn px-3 py-1.5 rounded-md text-xs font-semibold transition">
+            GitHub PRs &amp; Actions
+          </button>
+        </nav>
       </div>
 
       <div class="flex items-center gap-2.5">
@@ -48,14 +50,122 @@
     </div>
   </header>
 
-  <!-- Main Content -->
-  <main class="max-w-[1440px] w-full mx-auto px-4 py-5 flex-1 flex flex-col gap-5">
+  <!-- TAB 1: LOCAL GIT -->
+  <main id="tab-panel-local" class="max-w-[1520px] w-full mx-auto px-4 py-4 flex-1 flex flex-col gap-4">
+    <!-- Local Action Bar -->
+    <section class="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+        <select id="local-project-select" class="min-w-[220px] max-w-xs bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500">
+          <option value="">Select local project...</option>
+        </select>
+        <button id="btn-add-local-quick" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 transition">
+          + Add Project
+        </button>
+        <span id="local-branch-badge" class="hidden text-xs font-mono px-2.5 py-1 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+          main
+        </span>
+        <span id="local-ahead-behind" class="hidden text-[11px] font-mono px-2 py-1 rounded-md bg-zinc-950 border border-zinc-800 text-zinc-300">
+          ↑0 ↓0
+        </span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-local-pull" disabled class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 border border-zinc-700 text-xs font-medium text-zinc-100 transition">
+          ↓ Pull
+        </button>
+        <button id="btn-local-push" disabled class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 border border-zinc-700 text-xs font-medium text-zinc-100 transition">
+          ↑ Push
+        </button>
+        <button id="btn-local-refresh" disabled class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 border border-zinc-700 text-xs font-medium text-zinc-200 transition">
+          ↻ Refresh
+        </button>
+        <button id="btn-local-create-pr" class="hidden px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition">
+          Create PR →
+        </button>
+      </div>
+    </section>
+
+    <!-- Local Conflict Alert Banner -->
+    <div id="local-conflict-banner" class="hidden rounded-xl border border-red-600/80 bg-red-950/60 p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="space-y-1">
+        <div class="text-xs font-semibold text-red-200 flex items-center gap-2">
+          <span>⚠</span>
+          <span>Merge Conflicts Detected in Working Tree</span>
+        </div>
+        <p id="local-conflict-files-text" class="text-[11px] font-mono text-red-300/90"></p>
+      </div>
+      <button id="btn-open-vscode-conflict" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition">
+        Open in VS Code
+      </button>
+    </div>
+
+    <!-- Split Workspace: Left Staging & Commit, Right Diff Viewer -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 min-h-[540px]">
+      <!-- Left Pane -->
+      <div class="lg:col-span-4 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Working Tree Changes</h2>
+          <button id="btn-stage-all" disabled class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 border border-zinc-700 text-[11px] font-medium text-zinc-200">
+            Stage All
+          </button>
+        </div>
+
+        <div id="local-changes-container" class="flex-1 overflow-y-auto space-y-2.5 max-h-[420px] pr-1">
+          <div class="text-xs text-zinc-500 py-10 text-center border border-dashed border-zinc-800 rounded-lg">
+            Select or add a local Git project to inspect changes.
+          </div>
+        </div>
+
+        <!-- Commit Box -->
+        <div class="border-t border-zinc-800 pt-3 space-y-2">
+          <textarea id="local-commit-msg" rows="3" placeholder="Commit message (e.g. feat: add local git diff viewer)" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500 resize-none"></textarea>
+          <button id="btn-local-commit" disabled class="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-xs font-semibold text-white transition">
+            Commit Staged Changes
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Pane: Diff Viewer -->
+      <div class="lg:col-span-8 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 flex flex-col gap-3">
+        <div class="flex items-center justify-between border-b border-zinc-800 pb-2.5">
+          <div class="min-w-0">
+            <h2 id="local-diff-title" class="text-xs font-mono font-semibold text-zinc-200 truncate">No file selected</h2>
+            <p id="local-diff-subtitle" class="text-[11px] text-zinc-400">Click any changed file on the left to inspect its diff</p>
+          </div>
+          <button id="btn-local-open-vscode" class="hidden px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200">
+            Open File in VS Code
+          </button>
+        </div>
+        <div id="local-diff-viewer" class="flex-1 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 min-h-[420px]">
+          <div class="text-xs text-zinc-500 py-16 text-center">Select a file to view unified diff.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- TAB 2: GITHUB PRs & ACTIONS -->
+  <main id="tab-panel-github" class="hidden max-w-[1520px] w-full mx-auto px-4 py-4 flex-1 flex-col gap-4">
+    <!-- Repo Selector Bar -->
+    <section class="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2 flex-1 max-w-xl">
+        <select id="repo-select" class="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500">
+          <option value="">Select a GitHub repository...</option>
+        </select>
+        <button id="btn-refresh-branches" title="Refresh Branches & Open PRs" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 flex items-center gap-1.5 transition">
+          <span>↻</span>
+          <span>Refresh Branches</span>
+        </button>
+      </div>
+      <div class="text-xs text-zinc-400">
+        Smart PR creation, diff review, CI checks &amp; merge guard
+      </div>
+    </section>
 
     <!-- Onboarding Banner when no token or repos -->
     <div id="setup-banner" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/30 p-4 flex items-center justify-between gap-4">
       <div>
-        <h2 class="text-sm font-semibold text-amber-200">Finish QuickPR Setup</h2>
-        <p class="text-xs text-amber-300/80 mt-0.5">Add your GitHub Personal Access Token and at least one <code class="bg-zinc-900 px-1 rounded">owner/repo</code> repository in Settings to get started.</p>
+        <h2 class="text-sm font-semibold text-amber-200">Finish GitHub Setup</h2>
+        <p class="text-xs text-amber-300/80 mt-0.5">Add your GitHub Personal Access Token and at least one <code class="bg-zinc-900 px-1 rounded">owner/repo</code> repository in Settings.</p>
       </div>
       <button id="btn-banner-configure" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold shrink-0">
         Open Settings
@@ -72,7 +182,6 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <!-- Source Branch (head) -->
           <div class="relative" id="head-picker">
             <label class="block text-[11px] font-medium text-zinc-400 mb-1">Source Branch (head)</label>
             <button type="button" id="head-trigger" class="w-full text-left bg-zinc-950 border border-zinc-700 hover:border-zinc-500 rounded-lg px-3 py-2 text-xs text-zinc-200 flex items-center justify-between">
@@ -85,7 +194,6 @@
             </div>
           </div>
 
-          <!-- Target Branch (base) -->
           <div class="relative" id="base-picker">
             <label class="block text-[11px] font-medium text-zinc-400 mb-1">Target Branch (base)</label>
             <button type="button" id="base-trigger" class="w-full text-left bg-zinc-950 border border-zinc-700 hover:border-zinc-500 rounded-lg px-3 py-2 text-xs text-zinc-200 flex items-center justify-between">
@@ -99,7 +207,6 @@
           </div>
         </div>
 
-        <!-- Optional Custom Title & Description -->
         <details class="group">
           <summary class="text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer select-none">
             Customize PR title &amp; description (optional)
@@ -138,20 +245,35 @@
       </div>
     </section>
 
-    <!-- Bottom Grid: Open PRs List + Active PR Review & Merge Workspace -->
+    <!-- Bottom Grid: Open PRs + Actions List | Active PR Review & Merge Workspace -->
     <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1">
-      <!-- Open PRs List -->
-      <div class="lg:col-span-4 rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 flex flex-col gap-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold text-zinc-100">Open Pull Requests</h2>
-          <div class="flex items-center gap-2">
-            <span id="open-prs-count" class="text-[11px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">0</span>
-            <button id="btn-refresh-prs" class="text-xs text-zinc-400 hover:text-zinc-100 px-2 py-1 rounded bg-zinc-800 border border-zinc-700">↻</button>
+      <!-- Left Column: Open PRs + Recent & Running Actions -->
+      <div class="lg:col-span-4 flex flex-col gap-4">
+        <div class="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-zinc-100">Open Pull Requests</h2>
+            <div class="flex items-center gap-2">
+              <span id="open-prs-count" class="text-[11px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">0</span>
+              <button id="btn-refresh-prs" class="text-xs text-zinc-400 hover:text-zinc-100 px-2 py-1 rounded bg-zinc-800 border border-zinc-700">↻</button>
+            </div>
+          </div>
+          <div id="open-prs-list" class="space-y-2 overflow-y-auto max-h-[340px] pr-1">
+            <div class="text-xs text-zinc-500 py-8 text-center border border-dashed border-zinc-800 rounded-lg">
+              Select a repository to view open pull requests.
+            </div>
           </div>
         </div>
-        <div id="open-prs-list" class="space-y-2 overflow-y-auto max-h-[600px] pr-1">
-          <div class="text-xs text-zinc-500 py-8 text-center border border-dashed border-zinc-800 rounded-lg">
-            Select a repository to view open pull requests.
+
+        <!-- Recent & Running Actions Panel -->
+        <div class="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-zinc-100">Recent &amp; Running Actions</h2>
+            <button id="btn-refresh-actions" class="text-xs text-zinc-400 hover:text-zinc-100 px-2 py-1 rounded bg-zinc-800 border border-zinc-700">↻</button>
+          </div>
+          <div id="repo-actions-list" class="space-y-2 overflow-y-auto max-h-[280px] pr-1">
+            <div class="text-xs text-zinc-500 py-6 text-center border border-dashed border-zinc-800 rounded-lg">
+              Select a repository to view workflow runs.
+            </div>
           </div>
         </div>
       </div>
@@ -164,7 +286,7 @@
           </div>
           <h3 class="text-sm font-semibold text-zinc-200">No Pull Request Selected</h3>
           <p class="text-xs text-zinc-400 mt-1 max-w-md">
-            Use a Quick Preset, create an Ad-Hoc PR, or click <strong>Review &amp; Merge</strong> on an open PR to inspect diffs and merge safely.
+            Use a Quick Preset, create an Ad-Hoc PR, or click <strong>Review &amp; Merge</strong> on an open PR to inspect diffs, CI checks, and merge safely.
           </p>
         </div>
 
@@ -203,6 +325,24 @@
             </button>
           </div>
 
+          <!-- GitHub Actions / CI Checks Bar -->
+          <div id="ws-ci-panel" class="rounded-lg border border-zinc-800 bg-zinc-950/70 p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-semibold text-zinc-200">GitHub Actions / CI Checks</span>
+                <span id="ws-ci-summary" class="text-[11px] text-zinc-400">No checks loaded</span>
+              </div>
+              <div class="flex items-center gap-3">
+                <label class="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer select-none">
+                  <input id="chk-block-on-ci" type="checkbox" class="rounded bg-zinc-900 border-zinc-700 text-indigo-600 focus:ring-0" checked />
+                  <span>Block merge if Actions fail or are running</span>
+                </label>
+                <button id="btn-refresh-ci" class="text-[11px] px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300">↻</button>
+              </div>
+            </div>
+            <div id="ws-ci-badges" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
           <!-- Merge Controls -->
           <div class="flex flex-wrap items-center justify-between gap-3 bg-zinc-950/70 border border-zinc-800 rounded-lg p-3">
             <div class="flex items-center gap-2">
@@ -235,12 +375,45 @@
     </section>
   </main>
 
+  <!-- Quick Add Local Project Modal -->
+  <div id="add-local-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-zinc-100">Add Local Git Project</h2>
+        <button id="btn-close-add-local" class="text-zinc-400 hover:text-zinc-100 text-base px-1">✕</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-zinc-300 mb-1">Project Folder</label>
+          <div class="flex gap-2">
+            <input id="modal-local-path" type="text" placeholder="D:\projects\my-repo" class="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-100 font-mono focus:outline-none focus:border-indigo-500" />
+            <button id="btn-modal-browse-dir" type="button" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">Browse...</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-zinc-300 mb-1">Display Name</label>
+          <input id="modal-local-name" type="text" placeholder="e.g. Backend API" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-zinc-300 mb-1">Linked GitHub Repo (optional, <code class="text-zinc-400">owner/repo</code>)</label>
+          <input id="modal-local-linked" type="text" list="configured-repos-datalist" placeholder="e.g. org/backend-repo" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500" />
+        </div>
+      </div>
+      <div class="px-5 py-3 border-t border-zinc-800 bg-zinc-950/60 flex justify-end gap-2">
+        <button id="btn-cancel-add-local" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Cancel</button>
+        <button id="btn-save-add-local" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">Add Project</button>
+      </div>
+    </div>
+  </div>
+
+  <datalist id="configured-repos-datalist"></datalist>
+
   <!-- Settings Modal -->
   <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-zinc-900 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
       <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
         <div>
-          <h2 class="text-base font-semibold text-zinc-100">QuickPR Configuration</h2>
+          <h2 class="text-base font-semibold text-zinc-100">GitGo Configuration</h2>
           <p id="settings-config-path" class="text-[11px] text-zinc-400 font-mono mt-0.5"></p>
         </div>
         <button id="btn-close-settings" class="text-zinc-400 hover:text-zinc-100 text-lg leading-none px-2">✕</button>
@@ -250,7 +423,7 @@
         <!-- GitHub PAT -->
         <div class="space-y-2">
           <label class="block text-xs font-semibold text-zinc-200">GitHub Personal Access Token (PAT)</label>
-          <p class="text-[11px] text-zinc-400">Requires <code class="bg-zinc-950 px-1 rounded">repo</code> scope for private repositories (stored locally in <code class="bg-zinc-950 px-1 rounded">config.json</code>).</p>
+          <p class="text-[11px] text-zinc-400">Requires <code class="bg-zinc-950 px-1 rounded">repo</code> scope for private repositories and Actions status.</p>
           <div class="flex flex-wrap gap-2">
             <div class="relative flex-1 min-w-[220px]">
               <input id="settings-token-input" type="password" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg pl-3 pr-14 py-2 text-xs text-zinc-100 font-mono focus:outline-none focus:border-indigo-500" />
@@ -266,9 +439,24 @@
           <div id="settings-connection-status" class="text-xs hidden"></div>
         </div>
 
-        <!-- Repositories -->
+        <!-- Local Projects -->
         <div class="space-y-2 border-t border-zinc-800 pt-4">
-          <label class="block text-xs font-semibold text-zinc-200">Managed Repositories (<code class="text-zinc-400">owner/repo</code>)</label>
+          <label class="block text-xs font-semibold text-zinc-200">Local Git Projects</label>
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <input id="settings-local-name" type="text" placeholder="Name" class="sm:col-span-3 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500" />
+            <div class="sm:col-span-5 flex gap-1">
+              <input id="settings-local-path" type="text" placeholder="Folder path" class="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 text-xs text-zinc-100 font-mono focus:outline-none focus:border-indigo-500" />
+              <button id="btn-settings-browse-dir" type="button" class="px-2.5 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">…</button>
+            </div>
+            <input id="settings-local-linked" type="text" list="configured-repos-datalist" placeholder="owner/repo (opt)" class="sm:col-span-3 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500" />
+            <button id="btn-settings-add-local" class="sm:col-span-1 px-2 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">Add</button>
+          </div>
+          <div id="settings-locals-list" class="space-y-1.5 pt-1"></div>
+        </div>
+
+        <!-- GitHub Repositories -->
+        <div class="space-y-2 border-t border-zinc-800 pt-4">
+          <label class="block text-xs font-semibold text-zinc-200">GitHub Repositories (<code class="text-zinc-400">owner/repo</code>)</label>
           <div class="flex gap-2">
             <input id="settings-repo-input" type="text" placeholder="e.g. org/backend-repo" class="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500" />
             <button id="btn-add-repo" class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">
