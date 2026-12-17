@@ -1,0 +1,272 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+)
+
+// RepoWorkspaceData bundles branches and open PRs for a selected repository.
+type RepoWorkspaceData struct {
+	Repo     string               `json:"repo"`
+	Branches []BranchInfo         `json:"branches"`
+	OpenPRs  []PullRequestSummary `json:"openPRs"`
+}
+
+// PRWorkspaceResponse bundles full PR details, changed files, and whether it was newly created.
+type PRWorkspaceResponse struct {
+	Repo       string             `json:"repo"`
+	PR         *PullRequestDetail `json:"pr"`
+	Files      []PRFile           `json:"files"`
+	CreatedNew bool               `json:"createdNew"`
+}
+
+// App is the main Wails-bound backend controller.
+type App struct {
+	ctx    context.Context
+	store  *ConfigStore
+	github *GitHubService
+}
+
+// NewApp creates a new App instance with initialized ConfigStore and GitHubService.
+func NewApp() (*App, error) {
+	store, err := NewConfigStore()
+	if err != nil {
+		return nil, err
+	}
+	return &App{
+		store:  store,
+		github: NewGitHubService(),
+	}, nil
+}
+
+// startup is called by Wails when the application starts.
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+}
+
+func (a *App) activeContext() context.Context {
+	if a.ctx != nil {
+		return a.ctx
+	}
+	return context.Background()
+}
+
+// GetConfig returns the current persisted configuration.
+func (a *App) GetConfig() ConfigView {
+	return a.store.GetView()
+}
+
+// SaveToken persists the GitHub Personal Access Token.
+func (a *App) SaveToken(token string) (ConfigView, error) {
+	if err := a.store.SetToken(token); err != nil {
+		return ConfigView{}, err
+	}
+	return a.store.GetView(), nil
+}
+
+// TestConnection validates the given PAT (or the stored PAT if empty) against GET /user.
+func (a *App) TestConnection(token string) (*GitHubUser, error) {
+	effective := strings.TrimSpace(token)
+	if effective == "" {
+		effective = a.store.Token()
+	}
+	return a.github.TestConnection(a.activeContext(), effective)
+}
+
+// AddRepository adds an owner/repo entry to config.json.
+func (a *App) AddRepository(repo string) (ConfigView, error) {
+	return a.store.AddRepository(repo)
+}
+
+// RemoveRepository removes an owner/repo entry from config.json.
+func (a *App) RemoveRepository(repo string) (ConfigView, error) {
+	return a.store.RemoveRepository(repo)
+}
+
+// SavePreset saves a branch pair preset globally or for a specific repository.
+func (a *App) SavePreset(scope, repo, head, base, label string) (ConfigView, error) {
+	return a.store.SavePreset(scope, repo, head, base, label)
+}
+
+// DeletePreset deletes a saved branch pair preset by ID.
+func (a *App) DeletePreset(scope, repo, id string) (ConfigView, error) {
+	return a.store.DeletePreset(scope, repo, id)
+}
+
+// SelectRepository persists the active repository and concurrently fetches its branches and open PRs.
+func (a *App) SelectRepository(repo string) (RepoWorkspaceData, error) {
+	owner, name, err := parseRepoSlug(repo)
+	if err != nil {
+		return RepoWorkspaceData{}, err
+	}
+	if err := a.store.SetSelectedRepo(repo); err != nil {
+		return RepoWorkspaceData{}, err
+	}
+
+	token := a.store.Token()
+	ctx := a.activeContext()
+
+	var (
+		branches []BranchInfo
+		openPRs  []PullRequestSummary
+		brErr    error
+		prErr    error
+		wg       sync.WaitGroup
+	)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		branches, brErr = a.github.ListBranches(ctx, token, owner, name)
+	}()
+	go func() {
+		defer wg.Done()
+		openPRs, prErr = a.github.ListOpenPRs(ctx, token, owner, name)
+	}()
+	wg.Wait()
+
+	if brErr != nil {
+		return RepoWorkspaceData{}, brErr
+	}
+	if prErr != nil {
+		return RepoWorkspaceData{}, prErr
+	}
+
+	return RepoWorkspaceData{
+		Repo:     repo,
+		Branches: branches,
+		OpenPRs:  openPRs,
+	}, nil
+}
+
+// RefreshBranches fetches all branches for the given repository.
+func (a *App) RefreshBranches(repo string) ([]BranchInfo, error) {
+	owner, name, err := parseRepoSlug(repo)
+	if err != nil {
+		return nil, err
+	}
+	return a.github.ListBranches(a.activeContext(), a.store.Token(), owner, name)
+}
+
+// ListOpenPRs fetches currently open pull requests for the given repository.
+func (a *App) ListOpenPRs(repo string) ([]PullRequestSummary, error) {
+	owner, name, err := parseRepoSlug(repo)
+	if err != nil {
+		return nil, err
+	}
+	return a.github.ListOpenPRs(a.activeContext(), a.store.Token(), owner, name)
+}
+
+// CreateOrOpenPR checks for an existing open PR for head -> base; if found, loads it,
+// otherwise creates a new PR and loads it into the Review & Merge workspace.
+func (a *App) CreateOrOpenPR(repo, head, base, title, body string) (PRWorkspaceResponse, error) {
+	owner, name, err := parseRepoSlug(repo)
+	if err != nil {
+		return PRWorkspaceResponse{}, err
+	}
+	head = strings.TrimSpace(head)
+	base = strings.TrimSpace(base)
+	if head == "" || base == "" {
+		return PRWorkspaceResponse{}, fmt.Errorf("source (head) and target (base) branches are required")
+	}
+	if head == base {
+		return PRWorkspaceResponse{}, fmt.Errorf("source and target branches cannot be the same (%s)", head)
+	}
+
+	ctx := a.activeContext()
+	token := a.store.Token()
+
+	existing, err := a.github.FindOpenPR(ctx, token, owner, name, head, base)
+	if err != nil {
+		return PRWorkspaceResponse{}, err
+	}
+
+	var pullNumber int
+	createdNew := false
+
+	if existing != nil {
+		pullNumber = existing.Number
+	} else {
+		prTitle := strings.TrimSpace(title)
+		if prTitle == "" {
+			prTitle = fmt.Sprintf("Merge %s into %s", head, base)
+		}
+		prBody := strings.TrimSpace(body)
+		if prBody == "" {
+			prBody = fmt.Sprintf("Automated Pull Request created via QuickPR Manager (`%s` -> `%s`).", head, base)
+		}
+
+		created, err := a.github.CreatePR(ctx, token, owner, name, CreatePRInput{
+			Title: prTitle,
+			Body:  prBody,
+			Head:  head,
+			Base:  base,
+		})
+		if err != nil {
+			return PRWorkspaceResponse{}, err
+		}
+		pullNumber = created.Number
+		createdNew = true
+	}
+
+	resp, err := a.LoadPRWorkspace(repo, pullNumber, true)
+	if err != nil {
+		return PRWorkspaceResponse{}, err
+	}
+	resp.CreatedNew = createdNew
+	return resp, nil
+}
+
+// LoadPRWorkspace fetches full PR details (including mergeability polling) and changed files.
+func (a *App) LoadPRWorkspace(repo string, pullNumber int, waitForMergeable bool) (PRWorkspaceResponse, error) {
+	owner, name, err := parseRepoSlug(repo)
+	if err != nil {
+		return PRWorkspaceResponse{}, err
+	}
+
+	ctx := a.activeContext()
+	token := a.store.Token()
+
+	var (
+		pr      *PullRequestDetail
+		files   []PRFile
+		prErr   error
+		fileErr error
+		wg      sync.WaitGroup
+	)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		pr, prErr = a.github.GetPRDetails(ctx, token, owner, name, pullNumber, waitForMergeable)
+	}()
+	go func() {
+		defer wg.Done()
+		files, fileErr = a.github.GetPRFiles(ctx, token, owner, name, pullNumber)
+	}()
+	wg.Wait()
+
+	if prErr != nil {
+		return PRWorkspaceResponse{}, prErr
+	}
+	if fileErr != nil {
+		return PRWorkspaceResponse{}, fileErr
+	}
+
+	return PRWorkspaceResponse{
+		Repo:  repo,
+		PR:    pr,
+		Files: files,
+	}, nil
+}
+
+// MergePR executes the merge after re-verifying there are no merge conflicts.
+func (a *App) MergePR(repo string, pullNumber int, method, commitTitle, commitMessage string) (*MergeResult, error) {
+	owner, name, err := parseRepoSlug(repo)
+	if err != nil {
+		return nil, err
+	}
+	return a.github.MergePR(a.activeContext(), a.store.Token(), owner, name, pullNumber, method, commitTitle, commitMessage)
+}

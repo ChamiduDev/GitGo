@@ -1,0 +1,97 @@
+:root {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: #09090b;
+  color: #e4e4e7;
+  margin: 0;
+  overflow-x: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #18181b;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
+}
+
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.diff-line-add {
+  background-color: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+}
+
+.diff-line-del {
+  background-color: rgba(239, 68, 68, 0.15);
+  color: #fecaca;
+}
+
+.diff-line-hunk {
+  background-color: rgba(59, 130, 246, 0.14);
+  color: #93c5fd;
+  font-weight: 600;
+}
+
+.diff-line-ctx {
+  color: #a1a1aa;
+}
+
+.diff-gutter {
+  width: 28px;
+  min-width: 28px;
+  text-align: center;
+  user-select: none;
+  color: #71717a;
+  border-right: 1px solid #27272a;
+}
+
+.diff-code {
+  padding: 1px 10px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.branch-dropdown-panel {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  display: inline-block;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
